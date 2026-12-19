@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cetak struk Dimsum Nana</title>
+<style>body{font-family:system-ui,sans-serif;text-align:center;padding:2rem 1rem;background:#fffbeb;color:#222}
+#go{font-size:1.4rem;font-weight:800;padding:1rem 2rem;border:0;border-radius:1rem;background:#16a34a;color:#fff;margin:1rem 0}
+#info{font-size:.9rem;color:#555}</style></head>
+<body><h1 id="judul">Cetak struk</h1><p id="status">Memuat...</p>
+<button id="go" hidden>Cetak sekarang</button>
+<p id="info" hidden>Sudah tercetak? Kembali ke POS dengan menutup tab ini. Kalau app printer tidak terbuka, pastikan Thermer (iPhone) atau RawBT (Android) sudah terpasang.</p>
+<script>(() => {
+  // src/print/thermer-url.js
+  function thermerUrl(entries) {
+    const obj = Object.fromEntries(entries.map((e, i) => [String(i), e]));
+    return "thermer://?data=" + encodeURIComponent(JSON.stringify(obj));
+  }
+
+  // src/print/bridge.js
+  var MODES = ["thermer", "rawbt"];
+  function fromB64Url(text) {
+    if (!/^[A-Za-z0-9_-]+$/.test(text)) throw new Error("data jembatan rusak (karakter tidak valid)");
+    const std = text.replace(/-/g, "+").replace(/_/g, "/");
+    try {
+      const bin = atob(std + "=".repeat((4 - std.length % 4) % 4));
+      return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    } catch {
+      throw new Error("data jembatan rusak (base64)");
+    }
+  }
+  function parseBridgeHash(hash) {
+    const params = new URLSearchParams(String(hash ?? "").replace(/^#/, ""));
+    const mode = params.get("m");
+    const d = params.get("d");
+    if (!mode && !d) throw new Error("data jembatan kosong");
+    if (!MODES.includes(mode)) throw new Error(`mode cetak tidak dikenal: ${mode}`);
+    if (!d) throw new Error("data jembatan kosong");
+    const bytes = fromB64Url(d);
+    if (mode === "rawbt") return { mode, bytes };
+    let entries;
+    try {
+      entries = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      throw new Error("data jembatan rusak (bukan JSON)");
+    }
+    if (!Array.isArray(entries) || entries.length === 0) throw new Error("data jembatan rusak (entri cetak kosong)");
+    return { mode, entries };
+  }
+  function printTarget(parsed) {
+    if (parsed.mode === "thermer") return thermerUrl(parsed.entries);
+    let bin = "";
+    for (let i = 0; i < parsed.bytes.length; i += 8192) bin += String.fromCharCode(...parsed.bytes.subarray(i, i + 8192));
+    return "rawbt:base64," + btoa(bin);
+  }
+
+  // bridge/entry.js
+  var $ = (id) => document.getElementById(id);
+  var NAMA = { thermer: "Thermer", rawbt: "RawBT" };
+  function render() {
+    const go = $("go");
+    go.hidden = true;
+    $("info").hidden = true;
+    try {
+      const parsed = parseBridgeHash(location.hash);
+      const target = printTarget(parsed);
+      $("judul").textContent = `Cetak lewat ${NAMA[parsed.mode]}`;
+      go.hidden = false;
+      go.setAttribute("data-target", target);
+      go.onclick = () => {
+        location.href = target;
+        $("info").hidden = false;
+      };
+      $("status").textContent = `Struk siap. Kalau ${NAMA[parsed.mode]} belum kebuka sendiri, tap tombol di bawah.`;
+      setTimeout(() => {
+        location.href = target;
+      }, 300);
+    } catch (e) {
+      $("judul").textContent = "Cetak struk";
+      $("status").textContent = `Tidak bisa mencetak: ${e.message}. Kembali ke POS lalu tap tombol cetak lagi.`;
+    }
+  }
+  render();
+  addEventListener("hashchange", render);
+})();
+</script></body></html>
